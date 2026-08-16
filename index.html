@@ -61,6 +61,15 @@
             border: 1px solid rgba(212, 175, 55, 0.2);
         }
 
+        /* Nút xuất Word - thiết kế nổi bật hơn một chút */
+        #export-word-btn {
+            display: none; /* Ẩn đi khi chưa có kết quả */
+            background-color: #00ffd9; /* Xanh lơ làm điểm nhấn phụ */
+            color: #001d2e;
+            margin-top: 20px;
+        }
+        #export-word-btn:hover { background-color: #00cca8; }
+
         /* Quản lý hiển thị các phần giao diện */
         #workspace-section { display: none; }
         .user-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; font-size: 13px; color: #aaa; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; }
@@ -77,7 +86,7 @@
         <button id="login-btn">Đăng Nhập bằng Google</button>
     </div>
 
-    <!-- 2. KHU VỰC LÀM VIỆC CHÍNH (Ẩn khi chưa đăng nhập) -->
+    <!-- 2. KHU VỰC LÀM VIỆC CHÍNH -->
     <div class="container" id="workspace-section">
         <div class="user-info">
             <span>GV: <b id="user-email" style="color: var(--accent-color);"></b></span>
@@ -92,7 +101,11 @@
         <button id="process-btn">Đọc File Word & Gửi Cho Claude</button>
         
         <div id="status-msg"></div>
+        
         <pre id="output-box"></pre>
+
+        <!-- Nút xuất Word được thêm vào đây -->
+        <button id="export-word-btn">📥 Xuất Kịch Bản Ra File Word</button>
     </div>
 
     <!-- Firebase SDKs & Logic Xử Lý -->
@@ -100,7 +113,6 @@
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
         import { getAuth, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
-        // CẤU HÌNH FIREBASE ĐÃ ĐƯỢC CHUẨN HÓA
         const firebaseConfig = {
             apiKey: "AIzaSyCDg2v2JEcdIL4z-Tw1Wv2VRTyKIWjeemo",
             authDomain: "baisoanpptuyen.firebaseapp.com",
@@ -118,8 +130,11 @@
         const loginSection = document.getElementById('login-section');
         const workspaceSection = document.getElementById('workspace-section');
         const userEmailSpan = document.getElementById('user-email');
+        const exportWordBtn = document.getElementById('export-word-btn');
 
-        // Theo dõi trạng thái đăng nhập thực tế
+        let globalSlideData = []; // Biến lưu trữ dữ liệu JSON bài giảng
+
+        // Theo dõi trạng thái đăng nhập
         onAuthStateChanged(auth, (user) => {
             if (user) {
                 loginSection.style.display = 'none';
@@ -131,26 +146,27 @@
                 document.getElementById('word-upload').value = "";
                 document.getElementById('status-msg').textContent = "";
                 document.getElementById('output-box').style.display = 'none';
+                exportWordBtn.style.display = 'none'; // Ẩn nút xuất Word khi đăng xuất
             }
         });
 
-        // Sự kiện nút Đăng nhập Google
         document.getElementById('login-btn').addEventListener('click', () => {
             signInWithPopup(auth, provider).catch((error) => {
                 alert("Lỗi đăng nhập: " + error.message);
             });
         });
 
-        // Sự kiện nút Đăng xuất
         document.getElementById('logout-btn').addEventListener('click', () => {
             signOut(auth);
         });
 
-        // Sự kiện xử lý file Word và gọi API Claude
+        // Xử lý gửi file Word
         document.getElementById('process-btn').addEventListener('click', function() {
             const fileInput = document.getElementById('word-upload');
             const statusMsg = document.getElementById('status-msg');
             const outputBox = document.getElementById('output-box');
+            
+            exportWordBtn.style.display = 'none'; // Ẩn nút xuất Word mỗi lần chạy lại
 
             if (fileInput.files.length === 0) {
                 alert("Vui lòng chọn một file giáo án Word (.docx)!");
@@ -170,22 +186,12 @@
                         const rawText = result.value;
                         statusMsg.textContent = "🚀 Đã đọc xong file! Đang truyền dữ liệu sang Claude...";
                         
-                        // ĐƯỜNG LINK GOOGLE SCRIPT (WEB APP URL) ĐÃ ĐƯỢC CẤU HÌNH ĐÚNG
                         const GAS_URL = "https://script.google.com/macros/s/AKfycbyrts1VUlSPfZiBzXBiL9tnrJNEJBUM_jeW6Vxf4dO0kruMjMYI9zoM45m9qxeCDgbNXA/exec";
-
-                        // Kiểm tra nếu chưa thay thế chuỗi mẫu
-                        if (GAS_URL.includes("DÁN_LINK")) {
-                            alert("Vui lòng cấu hình đường link Google Apps Script vào biến GAS_URL!");
-                            statusMsg.textContent = "❌ Chưa cấu hình URL Google Script.";
-                            return;
-                        }
 
                         fetch(GAS_URL, {
                             method: "POST",
                             body: JSON.stringify({ text: rawText }),
-                            headers: {
-                                "Content-Type": "text/plain;charset=utf-8"
-                            }
+                            headers: { "Content-Type": "text/plain;charset=utf-8" }
                         })
                         .then(response => response.json())
                         .then(apiResult => {
@@ -193,6 +199,10 @@
                                 statusMsg.textContent = "✅ Claude đã xử lý thành công kịch bản bài giảng!";
                                 outputBox.style.display = 'block';
                                 outputBox.textContent = JSON.stringify(apiResult.data, null, 2);
+                                
+                                // Gán dữ liệu và hiện nút xuất Word
+                                globalSlideData = apiResult.data;
+                                exportWordBtn.style.display = 'block';
                             } else {
                                 statusMsg.textContent = "❌ Lỗi từ Claude/Script: " + apiResult.error;
                             }
@@ -200,7 +210,6 @@
                         .catch(error => {
                             statusMsg.textContent = "❌ Lỗi kết nối mạng: " + error.message;
                         });
-
                     })
                     .catch(function(err) {
                         statusMsg.textContent = "❌ Lỗi đọc file Word: Không đúng định dạng .docx";
@@ -208,6 +217,61 @@
             };
             
             reader.readAsArrayBuffer(file);
+        });
+
+        // SỰ KIỆN XUẤT FILE WORD
+        exportWordBtn.addEventListener('click', () => {
+            if (!globalSlideData || globalSlideData.length === 0) {
+                alert("Chưa có dữ liệu bài giảng để xuất!");
+                return;
+            }
+
+            let htmlContent = `
+                <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+                <head>
+                    <meta charset='utf-8'>
+                    <title>Kịch Bản Bài Giảng</title>
+                    <style>
+                        body { font-family: 'Times New Roman', serif; font-size: 14pt; }
+                        h1 { color: #001d2e; font-size: 16pt; font-weight: bold; }
+                        .slide-box { border-bottom: 1px dashed #999; padding-bottom: 15px; margin-bottom: 15px; }
+                        .content { margin-left: 20px; margin-bottom: 10px; }
+                        .notes { font-style: italic; color: #333; margin-top: 10px; }
+                    </style>
+                </head>
+                <body>
+                    <h2 style="text-align: center; color: #001d2e; font-family: 'Times New Roman', serif;">KỊCH BẢN BÀI GIẢNG</h2>
+            `;
+
+            globalSlideData.forEach((slide, index) => {
+                let formatContent = slide.content ? slide.content.replace(/\n/g, '<br/>') : '';
+                
+                htmlContent += `
+                    <div class="slide-box">
+                        <h1>Slide ${index + 1}: ${slide.title}</h1>
+                        <div class="content"><strong>Nội dung hiển thị:</strong><br/> ${formatContent}</div>
+                `;
+                
+                if (slide.image_suggestion) {
+                   htmlContent += `<div style="color: #005580; margin-top: 10px;"><strong>Gợi ý ảnh:</strong> ${slide.image_suggestion}</div>`;
+                }
+                
+                htmlContent += `
+                        <div class="notes"><strong>Lời giảng:</strong><br/> ${slide.notes}</div>
+                    </div>
+                `;
+            });
+
+            htmlContent += `</body></html>`;
+
+            let blob = new Blob(['\ufeff', htmlContent], { type: 'application/msword' });
+            let downloadLink = document.createElement("a");
+            
+            document.body.appendChild(downloadLink);
+            downloadLink.href = URL.createObjectURL(blob);
+            downloadLink.download = 'Kich_Ban_Bai_Giang.doc';
+            downloadLink.click();
+            document.body.removeChild(downloadLink);
         });
     </script>
 </body>
