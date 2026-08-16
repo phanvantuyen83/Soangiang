@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Agent - Soạn Bài Giảng Claude</title>
+    
+    <!-- Nhúng thư viện mammoth.js để đọc file Word -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.4.21/mammoth.browser.min.js"></script>
+    
+    <style>
+        /* Phong cách Midnight Minimalist */
+        :root {
+            --bg-color: #001d2e;
+            --text-color: #eceff4;
+            --accent-color: #d4af37;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0; padding: 20px;
+            display: flex; flex-direction: column; align-items: center;
+            min-height: 100vh;
+        }
+
+        h1 { color: var(--accent-color); font-size: 24px; margin-bottom: 5px; text-align: center; }
+        p.subtitle { color: #888; font-size: 14px; margin-top: 0; text-align: center; }
+
+        .container {
+            background-color: rgba(255, 255, 255, 0.05);
+            padding: 30px; border-radius: 12px; width: 100%; max-width: 550px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+            box-sizing: border-box;
+        }
+
+        button {
+            background-color: var(--accent-color); color: var(--bg-color);
+            border: none; padding: 12px 24px; font-size: 16px; font-weight: bold;
+            border-radius: 6px; cursor: pointer; margin-top: 15px; transition: 0.3s;
+            width: 100%;
+        }
+        button:hover { background-color: #f3c642; }
+
+        input[type="file"] { 
+            margin: 20px 0; color: var(--text-color); 
+            width: 100%; padding: 10px; background: rgba(0,0,0,0.2); 
+            border-radius: 6px; border: 1px dashed rgba(255,255,255,0.2);
+            box-sizing: border-box;
+        }
+        
+        #status-msg { margin-top: 15px; font-style: italic; color: var(--accent-color); font-size: 14px; text-align: center; }
+        
+        /* Khung hiển thị kết quả JSON từ Claude */
+        #output-box { 
+            margin-top: 20px; padding: 15px; background: rgba(0,0,0,0.4); 
+            border-radius: 6px; text-align: left; max-height: 300px; 
+            overflow-y: auto; font-size: 13px; display: none; line-height: 1.6;
+            color: #a3be8c; font-family: monospace;
+            border: 1px solid rgba(212, 175, 55, 0.2);
+        }
+
+        /* Quản lý hiển thị các phần giao diện */
+        #workspace-section { display: none; }
+        .user-info { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; font-size: 13px; color: #aaa; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; }
+        .logout-btn { background-color: transparent; color: #ff5555; border: 1px solid #ff5555; padding: 5px 10px; font-size: 12px; width: auto; margin: 0; }
+        .logout-btn:hover { background-color: rgba(255,85,85,0.1); color: #ff5555; }
+    </style>
+</head>
+<body>
+
+    <!-- 1. KHU VỰC ĐĂNG NHẬP -->
+    <div class="container" id="login-section">
+        <h1>Xác Thực Hệ Thống</h1>
+        <p class="subtitle">Vui lòng đăng nhập tài khoản Google để sử dụng Agent</p>
+        <button id="login-btn">Đăng Nhập bằng Google</button>
+    </div>
+
+    <!-- 2. KHU VỰC LÀM VIỆC CHÍNH (Ẩn khi chưa đăng nhập) -->
+    <div class="container" id="workspace-section">
+        <div class="user-info">
+            <span>GV: <b id="user-email" style="color: var(--accent-color);"></b></span>
+            <button id="logout-btn" class="logout-btn">Đăng Xuất</button>
+        </div>
+
+        <h1>Tạo PowerPoint Tự Động</h1>
+        <p class="subtitle">Trợ lý sư phạm thông minh (Powered by Claude)</p>
+        
+        <input type="file" id="word-upload" accept=".docx" />
+        <br>
+        <button id="process-btn">Đọc File Word & Gửi Cho Claude</button>
+        
+        <div id="status-msg"></div>
+        <pre id="output-box"></pre>
+    </div>
+
+    <!-- Firebase SDKs & Logic Xử Lý -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+        // CẤU HÌNH FIREBASE ĐÃ ĐƯỢC CHUẨN HÓA
+        const firebaseConfig = {
+            apiKey: "AIzaSyCDg2v2JEcdIL4z-Tw1Wv2VRTyKIWjeemo",
+            authDomain: "baisoanpptuyen.firebaseapp.com",
+            projectId: "baisoanpptuyen",
+            storageBucket: "baisoanpptuyen.firebasestorage.app",
+            messagingSenderId: "319937981830",
+            appId: "1:319937981830:web:413d23daa61de749509007",
+            measurementId: "G-XJVFNQ07JR"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const provider = new GoogleAuthProvider();
+
+        const loginSection = document.getElementById('login-section');
+        const workspaceSection = document.getElementById('workspace-section');
+        const userEmailSpan = document.getElementById('user-email');
+
+        // Theo dõi trạng thái đăng nhập thực tế
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                loginSection.style.display = 'none';
+                workspaceSection.style.display = 'block';
+                userEmailSpan.textContent = user.email;
+            } else {
+                loginSection.style.display = 'block';
+                workspaceSection.style.display = 'none';
+                document.getElementById('word-upload').value = "";
+                document.getElementById('status-msg').textContent = "";
+                document.getElementById('output-box').style.display = 'none';
+            }
+        });
+
+        // Sự kiện nút Đăng nhập Google
+        document.getElementById('login-btn').addEventListener('click', () => {
+            signInWithPopup(auth, provider).catch((error) => {
+                alert("Lỗi đăng nhập: " + error.message);
+            });
+        });
+
+        // Sự kiện nút Đăng xuất
+        document.getElementById('logout-btn').addEventListener('click', () => {
+            signOut(auth);
+        });
+
+        // Sự kiện xử lý file Word và gọi API Claude
+        document.getElementById('process-btn').addEventListener('click', function() {
+            const fileInput = document.getElementById('word-upload');
+            const statusMsg = document.getElementById('status-msg');
+            const outputBox = document.getElementById('output-box');
+
+            if (fileInput.files.length === 0) {
+                alert("Vui lòng chọn một file giáo án Word (.docx)!");
+                return;
+            }
+
+            const file = fileInput.files[0];
+            statusMsg.textContent = "⏳ Đang bóc tách nội dung file Word...";
+            outputBox.style.display = 'none';
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                const arrayBuffer = event.target.result;
+                
+                mammoth.extractRawText({arrayBuffer: arrayBuffer})
+                    .then(function(result) {
+                        const rawText = result.value;
+                        statusMsg.textContent = "🚀 Đã đọc xong file! Đang truyền dữ liệu sang Claude...";
+                        
+                        // ĐƯỜNG LINK GOOGLE SCRIPT (WEB APP URL) ĐÃ ĐƯỢC CẤU HÌNH ĐÚNG
+                        const GAS_URL = "https://script.google.com/macros/s/AKfycbyIyyPyxi6bKkRhkNehdyXH1C8Vsmw4cyPVioQ9-oPOoJfUK7ZYSMI8fVoBjnkKQ371xw/exec";
+
+                        // Kiểm tra nếu chưa thay thế chuỗi mẫu
+                        if (GAS_URL.includes("DÁN_LINK")) {
+                            alert("Vui lòng cấu hình đường link Google Apps Script vào biến GAS_URL!");
+                            statusMsg.textContent = "❌ Chưa cấu hình URL Google Script.";
+                            return;
+                        }
+
+                        fetch(GAS_URL, {
+                            method: "POST",
+                            body: JSON.stringify({ text: rawText }),
+                            headers: {
+                                "Content-Type": "text/plain;charset=utf-8"
+                            }
+                        })
+                        .then(response => response.json())
+                        .then(apiResult => {
+                            if (apiResult.success) {
+                                statusMsg.textContent = "✅ Claude đã xử lý thành công kịch bản bài giảng!";
+                                outputBox.style.display = 'block';
+                                outputBox.textContent = JSON.stringify(apiResult.data, null, 2);
+                            } else {
+                                statusMsg.textContent = "❌ Lỗi từ Claude/Script: " + apiResult.error;
+                            }
+                        })
+                        .catch(error => {
+                            statusMsg.textContent = "❌ Lỗi kết nối mạng: " + error.message;
+                        });
+
+                    })
+                    .catch(function(err) {
+                        statusMsg.textContent = "❌ Lỗi đọc file Word: Không đúng định dạng .docx";
+                    });
+            };
+            
+            reader.readAsArrayBuffer(file);
+        });
+    </script>
+</body>
+</html>
